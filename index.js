@@ -1,0 +1,474 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const pino = require('pino');
+const qrcode = require('qrcode-terminal');
+const logger = require('./utils/logger');
+require('./utils/quietSignal').installQuietSignal();
+const { getMessageContent, isDualUploadCopy } = require('./utils/common');
+const { loadBaileys } = require('./utils/baileys');
+const { checkRateLimit, rateLimitMessage, HEAVY_COMMANDS, STICKER_COMMANDS } = require('./utils/rateLimit');
+const { isOwner, isOwnerMessage, addOwner, OWNERS } = require('./config/owner');
+const { isChatAllowed, getSetting } = require('./config/settings');
+const { findLink } = require('./utils/linkMedia');
+const { installSoundStickerSupport, rememberSoundSticker } = require('./utils/soundSticker');
+const { installSendLimiter } = require('./utils/sendLimiter');
+const { installGroupCache, cachedGroupMetadata, getCachedGroupMetadata } = require('./utils/groupCache');
+const { startTempCleaner } = require('./utils/tempCleaner');
+const { installPendingProgress } = require('./utils/pendingProgress');
+const { installFluentFfmpegQueue, runWithPriority } = require('./utils/ffmpegQueue');
+installFluentFfmpegQueue();
+
+const commands = new Map();
+for (const name of ['stickers', 'toimg', 'tomp4', 'namesticker', 'recortar', 'owner']) {
+  const plugin = require(`./plugins/${name}`);
+  for (const c of [plugin.command, ...(plugin.aliases || [])]) commands.set(c, plugin);
+}
+
+const AUTH_DIR = path.join(__dirname, 'baileys_auth_info');
+const QR_FILE = path.join(__dirname, 'qr.txt');
+let pairingNumber = (process.env.PAIRING_NUMBER || '').replace(/\D/g, '');
+let pairingAsked = !!pairingNumber;
+let sessionReset = false;
+let wasConnected = false;
+
+function isLinked(creds) {
+  return !!(creds.registered || creds.account);
+}
+
+function confirmWithEnter(rl) {
+  return new Promise((resolve) => {
+    const done = (ok) => {
+      rl.off('line', onLine);
+      rl.off('SIGINT', onCancel);
+      resolve(ok);
+    };
+    const onLine = () => done(true);
+    const onCancel = () => {
+      rl.setPrompt('');
+      rl.write(null, { ctrl: true, name: 'u' });
+      done(false);
+    };
+    rl.on('line', onLine);
+    rl.on('SIGINT', onCancel);
+    rl.setPrompt('Presiona Enter para confirmar o Ctrl + C para escribirlo otra vez. ');
+    rl.prompt();
+  });
+}
+
+function askPairingNumber() {
+  if (!process.stdin.isTTY) return Promise.resolve('');
+  const readline = require('readline');
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const question = (q) => new Promise((resolve) => rl.question(q, (a) => resolve(String(a || '').trim())));
+  const askMode = async () => {
+    console.log('\n¿Cómo quieres vincular el bot?');
+    console.log('1. Con código');
+    console.log('2. Con QR');
+    const mode = await question('Escribe 1 o 2: ');
+    if (mode === '1' || mode === '2') return mode;
+    console.log('Opción no válida.');
+    return askMode();
+  };
+  const askNumber = async () => {
+    console.log('\nEscribe el número de WhatsApp del bot todo junto, sin espacios y con el código de país.');
+    console.log('Ejemplo: 50212345678 o +50212345678.');
+    const num = (await question('Número: ')).replace(/\D/g, '');
+    if (num.length >= 8 && num.length <= 15) return confirmNumber(num);
+    console.log('Número no válido. Escríbelo todo junto con el código de país, por ejemplo 50212345678 o +50212345678.');
+    return askNumber();
+  };
+  const confirmNumber = async (num) => {
+    console.log(`\n¿Estás seguro de que +${num} es el número que vas a vincular?`);
+    console.log('Si te equivocaste, el código no va a funcionar y vas a tener que cerrar el bot y empezar otra vez.');
+    return (await confirmWithEnter(rl)) ? num : askNumber();
+  };
+  return askMode()
+    .then((mode) => (mode === '1' ? askNumber() : ''))
+    .finally(() => rl.close());
+}
+
+function askOwnerNumber() {
+  if (!process.stdin.isTTY || OWNERS.length) return Promise.resolve();
+  const readline = require('readline');
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  console.log('\nAhora escribe TU número personal, el del dueño del bot. No es para vincular: sirve para que el bot te reconozca y puedas usar los comandos de dueño.');
+  console.log('Después de esto aparece el QR o el código para vincular.');
+  console.log('Escríbelo todo junto, sin espacios y con el código de país. Ejemplo: 50212345678 o +50212345678.');
+  const ask = () => new Promise((resolve) => {
+    rl.question('Número del dueño: ', (answer) => {
+      const num = String(answer || '').replace(/\D/g, '');
+      if (!num) return resolve(ask());
+      if (num.length < 8 || num.length > 15) {
+        console.log('Número no válido. Escríbelo todo junto con el código de país, por ejemplo 50212345678 o +50212345678.');
+        return resolve(ask());
+      }
+      resolve(confirm(num));
+    });
+  });
+  const confirm = async (num) => {
+    console.log(`\n¿Estás seguro de que +${num} es tu número de WhatsApp?`);
+    console.log('Si no es tu número, el bot no te va a reconocer como dueño y vas a tener que esperar entre comandos como los demás.');
+    console.log('Además, la persona que tenga ese número podrá usar el bot sin límites.');
+    if (!(await confirmWithEnter(rl))) return ask();
+    try {
+      addOwner(num);
+      console.log(`Dueño guardado: ${num}`);
+    } catch (e) {
+      console.log(`No se pudo guardar el dueño: ${e.message}`);
+    }
+  };
+  return ask().finally(() => rl.close());
+}
+
+const STARTUP_GRACE_S = 120;
+function newCommandSession() {
+  return {
+    sock: null,
+    connected: false,
+    waiting: null,
+    handledIds: new Set(),
+    oldestPendingTimestamp: Math.floor(Date.now() / 1000) - STARTUP_GRACE_S,
+  };
+}
+
+let activeSession = newCommandSession();
+
+async function withConnectedSocket(session, run) {
+  while (session === activeSession && !session.connected) {
+    if (!session.waiting) {
+      let wake;
+      const promise = new Promise(resolve => { wake = resolve; });
+      session.waiting = { promise, wake };
+    }
+    await session.waiting.promise;
+  }
+  if (session === activeSession) return run(session.sock);
+}
+
+function wakeSession(session) {
+  session.waiting?.wake();
+  session.waiting = null;
+}
+
+let connectionInProgress = false;
+let reconnectTimer = null;
+let reconnectAttempts = 0;
+let pairingRequested = false;
+
+const sentIds = new Set();
+function rememberSent(id) {
+  if (!id) return;
+  sentIds.add(id);
+  if (sentIds.size > 500) sentIds.delete(sentIds.values().next().value);
+}
+
+function trackSentMessages(s) {
+  const sendMessage = s.sendMessage.bind(s);
+  s.sendMessage = async (jid, content, options) => {
+    const sent = await sendMessage(jid, content, options);
+    rememberSent(sent?.key?.id);
+    return sent;
+  };
+  const relayMessage = s.relayMessage.bind(s);
+  s.relayMessage = async (jid, msg, options) => {
+    rememberSent(options?.messageId);
+    const id = await relayMessage(jid, msg, options);
+    rememberSent(id);
+    return id;
+  };
+}
+
+const COOLDOWN_RETRIES = 15;
+const WAIT_REASONS = new Set(['cooldown', 'heavyCooldown']);
+
+function limitId(key, senderId) {
+  const phone = [key?.participantAlt, key?.remoteJidAlt, key?.senderPn, senderId]
+    .find((jid) => typeof jid === 'string' && jid.endsWith('@s.whatsapp.net'));
+  return (phone || senderId).replace(/:\d+@/, '@');
+}
+
+const MAX_LOGGED_TEXT = 100;
+
+function describeCommand(message, body, isGroup, sourceSock) {
+  let where = 'privado';
+  if (isGroup) {
+    const meta = getCachedGroupMetadata(message.key.remoteJid, sourceSock);
+    where = `"${meta?.subject || 'grupo'}"`;
+  }
+  const text = body.replace(/\s+/g, ' ').slice(0, MAX_LOGGED_TEXT);
+  return `En ${where}: ${text}`;
+}
+
+async function handleMessage(message, session) {
+  if (!message?.message) return;
+  const fromMe = !!message.key.fromMe;
+  if (fromMe && sentIds.has(message.key.id)) return;
+  const chatId = message.key.remoteJid;
+  if (!chatId || chatId === 'status@broadcast' || chatId.endsWith('@newsletter')) return;
+
+  const body = getMessageContent(message);
+  if (!body) return;
+  const cmd = body.split(/\s+/, 1)[0].toLowerCase();
+  const plugin = commands.get(cmd);
+  if (!plugin || !firstTime(message.key, session.handledIds)) return;
+
+  const isGroup = chatId.endsWith('@g.us');
+  const senderId = (message.key.participant || chatId).replace(/:\d+@/, '@');
+  const owner = fromMe || isOwnerMessage(message.key, senderId);
+  const commandLog = describeCommand(message, body, isGroup, session.sock);
+  if (!owner && (plugin.ownerOnly || !isChatAllowed(isGroup, chatId))) return logger.info(commandLog);
+
+  const reply = async (txt) => {
+    try {
+      return await session.sock.sendMessage(chatId, { text: `*[bot]* ${txt}` }, { quoted: message });
+    } catch (err) {
+      logger.error(`Error en reply: ${err.message}`);
+    }
+  };
+
+  const checkLimit = () => checkRateLimit(limitId(message.key, senderId), {
+    chatId,
+    isGroup,
+    heavy: HEAVY_COMMANDS.has(cmd) || (STICKER_COMMANDS.has(cmd) && !!findLink(body)),
+    sticker: STICKER_COMMANDS.has(cmd),
+    exempt: owner,
+    full: getSetting('rateLimit') !== false,
+  });
+  let limit = checkLimit();
+  for (let i = 0; i < COOLDOWN_RETRIES && limit.limited && WAIT_REASONS.has(limit.reason); i++) {
+    await new Promise((r) => setTimeout(r, limit.remaining * 1000));
+    if (session !== activeSession) return;
+    limit = checkLimit();
+  }
+  if (limit.limited) {
+    logger.info(commandLog);
+    if (limit.notify) await reply(rateLimitMessage(limit));
+    return;
+  }
+
+  if (plugin.logsCommand) message.commandLog = commandLog;
+  else logger.info(commandLog);
+
+  try {
+    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, owner));
+    await (owner ? runWithPriority(run) : run());
+  } catch (e) {
+    logger.error(`Error ejecutando ${cmd}: ${e?.stack || e}`);
+  }
+}
+
+function isRecent(message, oldestPendingTimestamp) {
+  const ts = message?.messageTimestamp;
+  const t = Number(typeof ts?.toNumber === 'function' ? ts.toNumber() : ts);
+  return t > 0 && t >= oldestPendingTimestamp;
+}
+
+const MAX_HANDLED_IDS = 1000;
+
+function firstTime({ remoteJid, fromMe, id }, handledIds) {
+  if (!id) return true;
+  const key = `${remoteJid},${fromMe ? 1 : 0},${id}`;
+  if (handledIds.has(key)) return false;
+  handledIds.add(key);
+  if (handledIds.size > MAX_HANDLED_IDS) handledIds.delete(handledIds.values().next().value);
+  return true;
+}
+
+async function handleMessagesUpsert({ messages, type }, session) {
+  for (const message of messages || []) rememberSoundSticker(message);
+  if (type !== 'notify' && type !== 'append') return;
+  for (const message of messages || []) {
+    if (session !== activeSession) return;
+    if (type === 'append' && !isRecent(message, session.oldestPendingTimestamp)) continue;
+    try {
+      if (!isDualUploadCopy(message)) await handleMessage(message, session);
+    } catch (e) {
+      logger.error(`Error procesando mensaje: ${e.message}`);
+    }
+  }
+}
+
+function scheduleReconnect() {
+  if (reconnectTimer) return;
+  const delay = Math.min(5000 * (2 ** reconnectAttempts), 5 * 60 * 1000);
+  reconnectAttempts++;
+  logger.info(`Nuevo intento de conexión en ${Math.round(delay / 1000)} segundos.`);
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connectToWhatsApp();
+  }, delay);
+}
+
+async function connectToWhatsApp() {
+  if (connectionInProgress) return;
+  connectionInProgress = true;
+
+  try {
+    const baileys = await loadBaileys();
+    const {
+      default: makeWASocket,
+      useMultiFileAuthState,
+      DisconnectReason,
+      fetchLatestBaileysVersion,
+      makeCacheableSignalKeyStore,
+      Browsers,
+      proto,
+    } = baileys;
+    installSoundStickerSupport(proto, logger);
+
+    const baileysLogger = pino({ level: 'silent' });
+    let { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+    if (!isLinked(state.creds) && !sessionReset) {
+      sessionReset = true;
+      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+      ({ state, saveCreds } = await useMultiFileAuthState(AUTH_DIR));
+    }
+    if (!isLinked(state.creds) && !pairingAsked) {
+      pairingAsked = true;
+      pairingNumber = await askPairingNumber();
+      await askOwnerNumber();
+    }
+    let latest = null;
+    if (typeof baileys.fetchLatestWaWebVersion === 'function') {
+      try { latest = await baileys.fetchLatestWaWebVersion(); } catch { latest = null; }
+    }
+    if (!latest?.version || latest.isLatest === false) latest = await fetchLatestBaileysVersion();
+    const { version } = latest;
+
+    const currentSock = makeWASocket({
+      version,
+      browser: Browsers.ubuntu('Chrome'),
+      logger: baileysLogger,
+      auth: {
+        creds: state.creds,
+        keys: makeCacheableSignalKeyStore(state.keys, baileysLogger),
+      },
+      connectTimeoutMs: 60000,
+      markOnlineOnConnect: false,
+      syncFullHistory: false,
+      getMessage: async () => undefined,
+      cachedGroupMetadata: jid => cachedGroupMetadata(jid, currentSock),
+    });
+    const session = activeSession;
+    installSendLimiter(currentSock, run => withConnectedSocket(session, run));
+    trackSentMessages(currentSock);
+    installGroupCache(currentSock);
+    installPendingProgress(currentSock);
+    session.sock = currentSock;
+
+    if (process.env.BOT_DEBUG_RECEIVE === '1') {
+      currentSock.ws.prependOnceListener('close', code => {
+        logger.info(`Cierre WebSocket de WhatsApp. Código: ${code ?? 'desconocido'}.`);
+      });
+    }
+
+    currentSock.ev.on('creds.update', saveCreds);
+
+    if (!isLinked(state.creds) && !pairingRequested) {
+      if (pairingNumber) {
+        pairingRequested = true;
+        setTimeout(async () => {
+          try {
+            const code = (await currentSock.requestPairingCode(pairingNumber)).match(/.{1,4}/g).join('-');
+            console.log(`\nCódigo de vinculación: ${code}`);
+            console.log('En WhatsApp: Dispositivos vinculados > Vincular un dispositivo > Vincular con el número de teléfono.');
+            console.log('Después de poner el código, vuelve aquí y no cierres el bot hasta que diga "Bot Conectado".');
+            console.log(`Si WhatsApp dice que el código no es válido, revisa que el número +${pairingNumber} esté bien escrito.`);
+            const startCmd = process.platform === 'win32' ? 'abre iniciar.bat' : 'escribe: bash start.sh';
+            console.log(`Si está mal, cierra el bot con Ctrl+C y vuelve a iniciarlo para escribirlo otra vez (${startCmd}).`);
+            logger.info(`CÓDIGO DE VINCULACIÓN: ${code}`);
+          } catch (e) {
+            pairingRequested = false;
+            logger.error(`No se pudo pedir el código de vinculación: ${e.message}`);
+          }
+        }, 3000);
+      }
+    }
+
+    currentSock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
+      if (currentSock !== activeSession.sock) return;
+      if (qr && !pairingNumber) {
+        qrcode.generate(qr, { small: true });
+        try { fs.writeFileSync(QR_FILE, qr); } catch {}
+        logger.info('QR nuevo listo para escanear (qr.txt).');
+      }
+
+      if (connection === 'close') {
+        session.connected = false;
+        const error = lastDisconnect?.error;
+        const code = error?.output?.statusCode ?? error?.data?.reason ?? error?.statusCode;
+        const loggedOut = code === DisconnectReason.loggedOut;
+        logger.warn(`Conexión cerrada. Código: ${code}. Detalle: ${error?.message || 'sin detalle'}.`);
+        if (code === 403) logger.error('Código 403: WhatsApp suspendió este número.');
+        if (loggedOut) {
+          activeSession = newCommandSession();
+          wakeSession(session);
+          if (wasConnected) {
+            logger.error('WhatsApp cerró la sesión del bot. Hay que vincularlo otra vez.');
+          } else {
+            logger.error('La vinculación no se completó y WhatsApp cerró la sesión.');
+            console.log('Suele pasar si el bot se cerró mientras WhatsApp cargaba o si falló el internet. Vamos a intentarlo otra vez.');
+            console.log('Si vuelve a pasar, vincula con QR escaneándolo desde otro celular o la computadora.');
+          }
+          try { fs.rmSync(AUTH_DIR, { recursive: true, force: true }); } catch {}
+          sessionReset = true;
+          wasConnected = false;
+          pairingRequested = false;
+          pairingAsked = !!process.env.PAIRING_NUMBER;
+          if (!pairingAsked) pairingNumber = '';
+          reconnectAttempts = 0;
+          scheduleReconnect();
+          return;
+        }
+
+        if (code === DisconnectReason.restartRequired) reconnectAttempts = 0;
+
+        if (!isLinked(state.creds)) pairingRequested = false;
+        scheduleReconnect();
+        currentSock.ev.flush();
+      }
+
+      if (connection === 'open') {
+        session.connected = true;
+        wakeSession(session);
+        wasConnected = true;
+        reconnectAttempts = 0;
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+        try { fs.unlinkSync(QR_FILE); } catch {}
+        logger.info('Bot Conectado');
+        startTempCleaner();
+      }
+    });
+
+    currentSock.ev.on('messages.upsert', (batch) => {
+      if (currentSock !== activeSession.sock) return;
+      if (process.env.BOT_DEBUG_RECEIVE === '1') {
+        const pending = batch.messages.filter(m => m.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT);
+        logger.info(`Recepción ${batch.type}: ${batch.messages.length} mensajes, ${pending.length} avisos sin descifrar.`);
+      }
+      return handleMessagesUpsert(batch, session);
+    });
+  } catch (error) {
+    logger.error(`No se pudo iniciar la conexión: ${error?.stack || error}`);
+    scheduleReconnect();
+  } finally {
+    connectionInProgress = false;
+  }
+}
+
+process.on('unhandledRejection', (r) => logger.error(`Unhandled Rejection: ${r?.stack || r}`));
+process.on('uncaughtException', (e) => logger.error(`Uncaught Exception: ${e?.stack || e}`));
+
+console.log('');
+console.log('╔══════════════════════════════════════════╗');
+console.log('║          BROKEN REALITY STUDIO           ║');
+console.log('║             BOTSTICKERS                  ║');
+console.log('║       Sistema iniciado correctamente     ║');
+console.log('║      Si encontraron un error reportelon  ║')
+console.log('║    al                                       ║');
+console.log('║       Desarrollado por Broken Reality    ║');
+console.log('╚══════════════════════════════════════════╝');
+console.log('');
+connectToWhatsApp();
