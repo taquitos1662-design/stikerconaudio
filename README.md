@@ -1,507 +1,318 @@
-# botstickers con sonido
+# 🚀 BotStickers con Sonido
+### Una versión optimizada por Broken Reality Studio
 
 **Español** | [English](README.en.md)
 
-Bot de WhatsApp para hacer stickers. Funciona en Termux y en Windows.
+Bot de WhatsApp para crear stickers a partir de imágenes, videos y audio. Compatible con Windows y Android mediante Termux.
 
-<details>
-<summary><b>¿Es seguro este bot? (toca para ver)</b></summary>
+> Desarrollado y personalizado por **Broken Reality Studio**.
+>
+> *Si te equivocas, no es un error, es una versión.*
 
-Sí, no es un virus. Todo lo que trae son archivos de texto con código,
-así que puedes abrirlos y leer lo que hacen.
+---
 
-#### Qué hace
+## ✨ Características
 
-- Se conecta a tu WhatsApp como dispositivo vinculado, igual que
-  WhatsApp Web.
-- Responde solo cuando alguien manda un comando (#s, #s+a, #toimg,
-  #tomp4, #recortar, #s-name y los del dueño). Nunca manda mensajes por
-  su cuenta ni publica estados.
-- Los comandos del dueño (#grupos, #privado, #limite, #listagrupos,
-  #permitir, #quitar, #paquete y #duracion) solo funcionan con tu número personal. Si otra persona los
-  manda, el bot no le contesta.
-- Convierte en stickers las fotos y videos que le mandan, y borra solo
-  los archivos temporales.
+- 🖼️ Conversión de imágenes a stickers.
+- 🎥 Conversión de videos a stickers animados.
+- 🔊 Stickers de video con sonido.
+- ✂️ Recorte y conversión de videos.
+- 📝 Stickers con texto personalizado.
+- 🔗 Creación de stickers desde enlaces compatibles.
+- ⚡ Procesamiento mediante FFmpeg.
+- 🔄 Cola de conversiones para evitar saturaciones.
+- 🛠️ Comandos de administración para el propietario.
+- 💻 Compatible con Windows y Termux.
 
-#### Qué no hace
+## 🔐 Seguridad y privacidad
 
-- No manda tus datos, fotos ni mensajes a otros servidores.
-- No lee tus contactos ni los archivos del teléfono.
-- No pide contraseñas ni datos de pago.
+El bot utiliza una conexión de dispositivo vinculado de WhatsApp mediante Baileys. No es una integración oficial de WhatsApp.
 
-#### A qué se conecta
+Antes de utilizarlo, ten en cuenta:
 
-- Al instalarse, descarga lo que necesita de Termux (pkg) y de npm, que
-  son los sitios oficiales.
-- yt-dlp e instaloader no vienen con el bot. Si quieres stickers desde
-  links, los instalas tú con pkg, winget o pip, desde sus sitios oficiales.
-- Cuando arranca, consulta en GitHub cuál es la versión actual de
-  WhatsApp Web. Después solo habla con WhatsApp.
-- Al iniciarlo, revisa en GitHub si hay una versión nueva del bot. Solo
-  la descarga si tú aceptas.
-- Si alguien usa `#s <link>`, el bot baja ese video del sitio del link
-  (TikTok, Facebook, X, YouTube o Pinterest con yt-dlp; Instagram con instaloader). Solo
-  baja videos públicos y no pide tu cuenta de ninguno de esos sitios. Las
-  fotos de Pinterest las baja el bot directo de los servidores de imágenes
-  de Pinterest.
+- Puedes inspeccionar el código fuente del proyecto.
+- La sesión de WhatsApp se almacena localmente en `baileys_auth_info`.
+- No compartas esa carpeta: contiene información que permite acceder a la sesión.
+- La configuración del propietario se almacena en `config/owners.json`.
+- Los ajustes se almacenan en `config/settings.json`.
+- El uso de automatizaciones no oficiales puede provocar restricciones o bloqueos de WhatsApp.
 
-#### Dónde quedan tus datos
+No existe garantía de que una cuenta esté libre de bloqueos.
 
-Tu sesión de WhatsApp se guarda en la carpeta `baileys_auth_info`, dentro
-de la carpeta del bot, y no se sube a ningún lado.
+---
 
-Para borrarla en Android, detén el bot y escribe esto en Termux:
+## 📱 Comandos
+
+| Comando | Función |
+|---|---|
+| `#s` | Convierte una imagen o video en sticker |
+| `#s "hola"` | Crea un sticker con texto |
+| `#s <link>` | Crea un sticker desde un enlace compatible |
+| `#s <link> completo` | Conserva el video completo |
+| `#s+a` | Crea un sticker de video con sonido |
+| `#s+a <link>` | Crea un sticker con sonido desde un enlace |
+| `#toimg` | Convierte un sticker en imagen |
+| `#tomp4` | Convierte un sticker animado en video |
+| `#recortar` | Recorta un video a formato 1:1 |
+| `#s-name "paquete" "autor"` | Cambia el paquete y autor de un sticker |
+
+Puedes enviar el comando junto con el archivo o responder a un mensaje que contenga la imagen, video o audio correspondiente.
+
+## 👑 Comandos del propietario
+
+El propietario es el número personal configurado durante el primer inicio.
+
+| Comando | Función |
+|---|---|
+| `#grupos on/off` | Activa o desactiva el bot en grupos |
+| `#privado on/off` | Activa o desactiva el bot en chats privados |
+| `#limite on/off` | Activa o desactiva los límites adicionales |
+| `#listagrupos` | Muestra los grupos disponibles |
+| `#permitir <número>` | Autoriza un grupo |
+| `#quitar <número>` | Retira un grupo autorizado |
+| `#paquete "nombre" "autor"` | Personaliza los stickers |
+| `#paquete reset` | Restaura los valores originales |
+| `#duracion` | Consulta los límites de duración |
+| `#duracion <segundos>` | Cambia la duración de los stickers |
+| `#duracion todos on/off` | Controla la duración para usuarios |
+
+Los comandos del propietario solo funcionan desde el número configurado como dueño.
+
+---
+
+## ⚙️ Límites y rendimiento
+
+El bot utiliza una cola de procesamiento para gestionar las conversiones.
+
+Características:
+
+- Hasta 3 conversiones simultáneas por defecto.
+- Hasta 30 trabajos pendientes.
+- Prioridad para los trabajos del propietario.
+- Tiempo máximo de conversión configurable en el código.
+- Limpieza de archivos temporales.
+- Límites de uso para reducir la saturación.
+
+Los límites adicionales se pueden activar mediante:
+
+```text
+#limite on
+```
+
+Para desactivarlos:
+
+```text
+#limite off
+```
+
+La velocidad depende del dispositivo donde se ejecuta el bot y de la complejidad del archivo.
+
+---
+
+## 🔗 Stickers desde enlaces
+
+Se admiten enlaces compatibles de:
+
+- TikTok
+- Facebook
+- X (Twitter)
+- YouTube
+- Instagram
+- Pinterest
+
+Algunas funciones requieren herramientas adicionales:
+
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp)
+- [Instaloader](https://instaloader.github.io/)
+
+Estas herramientas son opcionales. Las funciones normales de stickers siguen disponibles sin ellas.
+
+Los enlaces deben ser públicos y compatibles con las herramientas utilizadas. Respeta los derechos de autor y las condiciones de cada plataforma.
+
+---
+
+# 💻 Instalación en Windows
+
+### Requisitos
+
+- Windows 10 u 11.
+- Node.js 20 o superior.
+- FFmpeg.
+
+### 1. Instalar Node.js
+
+[Descargar Node.js](https://nodejs.org/)
+
+### 2. Instalar FFmpeg
+
+En PowerShell:
+
+```powershell
+winget install Gyan.FFmpeg
+```
+
+Comprueba que esté disponible:
+
+```cmd
+ffmpeg -version
+```
+
+### 3. Descargar el proyecto
+
+Entra en:
+
+[Broken Reality - BotStickers](https://github.com/taquitos1662-design/stikerconaudio)
+
+Descarga el ZIP y extrae el proyecto.
+
+### 4. Instalar dependencias
+
+Abre CMD dentro de la carpeta del proyecto:
+
+```cmd
+npm install
+```
+
+### 5. Iniciar
+
+```cmd
+npm start
+```
+
+El bot iniciará y te permitirá configurar la conexión con WhatsApp.
+
+### Volver a iniciar
+
+```cmd
+npm start
+```
+
+La sesión permanece guardada localmente mientras no la elimines.
+
+---
+
+# 📱 Instalación en Termux
+
+### Requisitos
+
+- Android.
+- Termux.
+- Conexión a Internet.
+
+Descarga Termux desde [F-Droid](https://f-droid.org/packages/com.termux/) o su [GitHub oficial](https://github.com/termux/termux-app/releases).
+
+### 1. Preparar Termux
 
 ```bash
-rm -rf ~/botstickers/baileys_auth_info
+pkg update -y && pkg upgrade -y
 ```
 
-La carpeta está dentro del almacenamiento privado de Termux, así que no
-aparece en el administrador de archivos y no se puede borrar desde ahí.
-Si desinstalas Termux, también se borra.
-
-En Windows, cierra el bot y borra la carpeta `baileys_auth_info` que está
-dentro de la carpeta del bot.
-
-También puedes cerrar la sesión desde WhatsApp, en Dispositivos
-vinculados.
-
-Tu número de dueño se guarda en `config/owners.json`, y lo que eliges con
-#grupos, #privado, #limite, #permitir, #paquete y #duracion se guarda en `config/settings.json`. Los
-dos archivos se quedan en tu teléfono o en tu PC.
-
-#### Cosas a tener en cuenta
-
-- WhatsApp no permite oficialmente bots en cuentas normales, así que
-  hay un riesgo pequeño de que bloqueen el número. Si te preocupa, usa
-  un número que no sea el principal.
-- Lo mejor es que el bot lo uses solo tú o un grupo pequeño. Mientras
-  menos gente mande comandos, menos riesgo hay. Con `#privado off` el
-  bot deja de responder en chats privados, y con `#permitir` puedes
-  dejarlo solo en los grupos que elijas.
-- Escribe bien tu número de dueño. La persona que tenga ese número
-  puede usar el bot sin límites y manejar sus comandos.
-- Publicar el número del bot es un riesgo. Si mucha gente le escribe,
-  el bot manda muchos mensajes seguidos, y WhatsApp puede tomarlo como
-  spam y bloquear el número. Si además algunas personas lo reportan,
-  el bloqueo es más probable. Por eso, si lo vas a publicar, usa un
-  número aparte que no te importe perder.
-- Descarga el bot solo de quien lo creó. Si alguien te pasa una copia
-  modificada, ya no se puede asegurar que sea igual.
-- Nunca compartas la carpeta `baileys_auth_info`: con ella alguien podría
-  entrar a tu WhatsApp.
-
-</details>
-
-## Video tutorial que TikTok eliminó
-
-https://github.com/user-attachments/assets/dbd03b35-76f3-4806-a1fa-f1958b2dbc60
-
-## Comandos
-
-| Comando | Qué hace |
-| --- | --- |
-| `#s` | Convierte una foto o video en sticker |
-| `#s "hola"` | Sticker con el texto "hola" abajo |
-| `#s <link>` | Sticker desde un link (TikTok, Facebook, X, YouTube, Instagram o Pinterest), recortado cuadrado y centrado |
-| `#s <link> completo` | Igual, pero con el video completo centrado (sin recortar) |
-| `#s+a` | Sticker de video con sonido |
-| `#s+a <link>` | Sticker con sonido desde un link |
-| `#toimg` | Sticker a imagen |
-| `#tomp4` | Sticker animado a video |
-| `#recortar` | Recorta las dimensiones de un video a 1:1 |
-| `#s-name "paquete" "autor"` | Cambia el nombre y el autor de un sticker |
-| `#s-name "paquete"` | Cambia el nombre de un sticker y lo deja sin autor |
-
-Manda el comando junto con la foto o el video, o respondiendo a un mensaje.
-
-### Comandos para el dueño
-
-El dueño es tu número personal. El bot te lo pide la primera vez que lo
-inicias, después de elegir cómo vincularlo, y lo guarda en
-`config/owners.json`. Solo ese número puede usar estos comandos. Si otra
-persona los manda, el bot no le contesta.
-
-Al dueño el bot le funciona siempre, aunque esté apagado en grupos o en
-chats privados.
-
-| Comando | Qué hace |
-| --- | --- |
-| `#grupos on` / `#grupos off` | Deja que el bot funcione o no en grupos |
-| `#privado on` / `#privado off` | Deja que el bot funcione o no en chats privados |
-| `#limite on` / `#limite off` | Activa o quita el límite de comandos para todos (viene apagado) |
-| `#listagrupos` | Muestra los grupos donde está el bot |
-| `#permitir <número>` | Hace que el bot solo funcione en los grupos que permitas |
-| `#quitar <número>` | Quita un grupo de los permitidos |
-| `#paquete "nombre" "autor"` | Cambia el paquete y el autor de los stickers que hace el bot |
-| `#paquete "nombre" +n` | Cambia el paquete y deja como autor el nombre de quien hace el sticker |
-| `#paquete "nombre"` | Cambia el paquete y deja los stickers sin autor |
-| `#paquete reset` | Vuelve al paquete y al autor de siempre |
-| `#duracion` | Muestra cuánto duran los stickers de video del dueño y de los usuarios |
-| `#duracion <segundos>` | Cambia cuánto duran los stickers de video del dueño, de 5 a 30 s (vienen en 20) |
-| `#duracion todos on` / `#duracion todos off` | Deja que los usuarios hagan stickers igual de largos que el dueño, o los regresa a 12 s |
-
-El número de `#permitir` y `#quitar` es el que aparece en `#listagrupos`.
-También puedes mandar `#permitir` o `#quitar` dentro del grupo, sin número.
-Si no hay grupos permitidos, el bot funciona en todos.
-
-Si no usas `#paquete`, los stickers salen con el paquete OPglobalBOT y con el
-nombre de quien los hizo como autor. Con `#paquete` todos salen con el
-paquete y el autor que elijas. Los stickers que ya estaban hechos no cambian.
-
-<details>
-<summary><b>Límite de uso (toca para ver)</b></summary>
-
-El bot limita cuántos comandos puede mandar cada persona y cada cuánto.
-Así WhatsApp tiene menos motivos para tomarlo como spam y el teléfono no
-se satura. También evita que una sola persona ocupe el bot todo el tiempo.
-
-El de 10 comandos cada 10 s por persona siempre está activo para proteger
-el número. Los demás vienen apagados. Sirven sobre todo si decides que más
-personas usen el bot, por ejemplo en un grupo o si compartes su número.
-Para activarlos, manda `#limite on`.
-
-| Límite | Qué pasa si alguien se pasa |
-| --- | --- |
-| 1 s entre un comando y otro | El bot espera ese segundo y luego lo hace |
-| 5 s entre conversiones pesadas (`#s+a`, `#tomp4`, `#recortar`, `#s <link>`) | El bot espera esos segundos y luego lo hace |
-| 10 comandos cada 10 s por persona (siempre activo) | Avisa cuánto falta |
-| 6 conversiones pesadas por minuto | Avisa cuánto falta |
-| 15 stickers por hora por persona | Avisa en cuántos minutos puede hacer más |
-| 25 comandos cada 10 s en un mismo grupo | Avisa en el grupo cuánto falta |
-
-Los límites cuentan los últimos 10 s, 1 min o 1 hora desde ahora, así que
-se van liberando poco a poco. El aviso sale como máximo una vez cada 30 s
-por persona. Entre avisos, el bot ignora los comandos de esa persona sin
-contestar. La misma persona cuenta igual aunque WhatsApp la mande con su
-número o con un ID oculto (LID).
-
-Al dueño no le aplica ningún límite, y sus comandos no cuentan para el
-límite del grupo.
-
-Con `#limite on` los activas para todos, y con `#limite off` los vuelves
-a quitar. Aunque estén apagados, siguen activos el límite de 10 comandos
-cada 10 s y una pausa corta entre cada mensaje y cada sticker que manda el
-bot, que nunca envía más de 20 stickers por minuto. Eso no se puede apagar,
-porque es lo que más protege el número de un bloqueo.
-
-</details>
-
-### Stickers desde links
-
-Manda `#s` o `#s+a` seguido del link de un video, por ejemplo
-`#s https://vm.tiktok.com/...`. El bot baja el video, le quita los bordes
-negros y lo recorta en cuadrado. Si agregas `completo`, no lo recorta y el
-video sale entero. Con `#s+a` el sticker lleva el sonido del video.
-
-Solo acepta links de TikTok, Facebook, X (Twitter), YouTube, Instagram y Pinterest. Con
-cualquier otro sitio responde que no está permitido.
-
-De Instagram acepta posts y reels públicos. De un carrusel usa la
-primera foto o video. Las historias y las cuentas privadas no funcionan
-porque piden iniciar sesión.
-
-De YouTube acepta videos y shorts, también los links `youtu.be`. Los canales
-y las listas no.
-
-De Pinterest acepta pines de video y de imagen, también los links cortos
-`pin.it`. Los tableros completos no.
-
-El video puede pesar hasta 50MB y durar hasta 2 minutos (en Instagram no
-se revisa la duración). El sticker usa los primeros 12 segundos si lo
-hace un usuario y 20 si lo hace el dueño (se cambia con `#duracion`). Entre más largo el
-sticker, más se comprime para que no pase de 1 MB.
-
-**Links:** `#s <link>` necesita [yt-dlp](https://github.com/yt-dlp/yt-dlp) para TikTok,
-Facebook, X, YouTube y Pinterest, e [instaloader](https://instaloader.github.io/) para Instagram. Los dos son
-opcionales: sin ellos, todo lo demás funciona igual.
-
-Copia y pega cada línea por separado.
-
-Termux:
-
-```
-pkg install -y python
-```
-
-```
-pip install -U yt-dlp instaloader
-```
-
-Windows (cmd o PowerShell):
-
-```
-winget install yt-dlp.yt-dlp
-pip install instaloader
-```
-
-Linux: instala el paquete `yt-dlp` con el gestor de tu sistema y luego:
-
-```
-pip install instaloader
-```
-
-También puedes poner los ejecutables en `bin/yt-dlp` y `bin/instaloader`,
-o indicar sus rutas con las variables `YTDLP_PATH` e `INSTALOADER_PATH`.
-
-## Rendimiento
-
-<details>
-<summary><b>Velocidad del bot (toca para ver)</b></summary>
-
-El bot hace los stickers en el mismo teléfono o PC donde lo instalaste, así
-que la velocidad depende de ese dispositivo. En un teléfono de gama baja los
-stickers tardan más que en uno de gama alta o en una PC.
-
-Las fotos salen rápido casi en cualquier dispositivo. Los videos tardan más,
-porque el bot los convierte varias veces, bajando la calidad cada vez, hasta
-que el sticker pesa lo que WhatsApp permite. `#s+a` tarda un poco más porque
-también saca el audio. Con un link, primero tiene que bajar el video, así que
-ahí también cuenta tu internet.
-
-El bot convierte hasta 3 videos a la vez. Si llegan más, esperan su turno,
-y el bot le avisa a cada uno cuántos archivos hay antes que el suyo.
-Si una conversión tarda más de 2 minutos, el bot la cancela y avisa que
-tardó demasiado. Si hay más de 30 esperando, reacciona con 🕐 y no hace ese sticker. Los
-videos del dueño no hacen fila: pasan primero apenas se libera un espacio y
-nunca reciben 🕐.
-
-En Termux puedes cambiar cuántos convierte a la vez al iniciar el bot. En un
-teléfono de gama alta puedes subirlo a 5:
+### 2. Instalar herramientas
 
 ```bash
-cd ~/botstickers && FFMPEG_MAX_CONCURRENT=5 bash start.sh
+pkg install -y nodejs-lts ffmpeg git python
 ```
 
-Si tu teléfono es de gama baja y Termux se cierra solo mientras hace
-stickers, bájalo a 1 con `FFMPEG_MAX_CONCURRENT=1`.
-
-Para que vaya más rápido:
-
-- Desactiva el ahorro de batería para Termux. Si está activado, Android
-  puede frenar el bot o cerrarlo.
-
-</details>
-
-# EL NUMERO TIENE QUE ESTAR TODO JUNTO CON CODIGO DE AREA DE PAÍS Y SIN ESPACIOS POR EJEMPLO:
-+502 1234 5678 : (Esto no debe tener espacios)
-+50212345678 : (Así tiene que quedar)
-## Termux
-
-### Instalar
-
-Instala Termux desde [F-Droid](https://f-droid.org/packages/com.termux/),
-[GitHub](https://github.com/termux/termux-app/releases) o la
-[Play Store](https://play.google.com/store/apps/details?id=com.termux)
-y escribe:
+### 3. Descargar el proyecto
 
 ```bash
-pkg update -y && pkg upgrade -y -o Dpkg::Options::="--force-confnew" && pkg install -y git && git clone https://github.com/opgbl/botstickers ~/botstickers && cd ~/botstickers && bash start.sh
+git clone https://github.com/taquitos1662-design/stikerconaudio ~/botstickers
 ```
 
-La primera vez instala todo lo necesario y te pregunta cómo vincular el
-bot: `1` con código o `2` con QR.
-
-Si te sale `dpkg was interrupted, you must manually run 'dpkg --configure -a'`,
-una instalación anterior de Termux se quedó a medias. Copia esto y luego
-pega otra vez el comando de instalación:
+### 4. Instalar dependencias
 
 ```bash
-dpkg --configure -a
+cd ~/botstickers
+npm install
 ```
 
-Si te pregunta algo con `[Y/I/N/O/D/Z]`, escribe `Y` y presiona Enter.
-
-Si sale `Mirror sync in progress?` o `Failed to fetch`, el servidor de
-paquetes que eligió Termux se estaba actualizando. Escribe:
+### 5. Iniciar
 
 ```bash
-termux-change-repo
+bash start.sh
 ```
 
-Elige un servidor de **North America** o **Europe** (no uno de China),
-muévete con las flechas y presiona Enter. Después pega otra vez el
-comando de instalación. Si `termux-change-repo` no existe, solo pega
-otra vez el comando de instalación.
+La primera vez tendrás que configurar la conexión con WhatsApp.
 
-### Detener el bot
-
-Presiona `CTRL` + `C` (la tecla `CTRL` está en la fila de teclas de
-arriba del teclado). Si sale "Reiniciando en 5 s", presiona `CTRL` + `C`
-otra vez antes de que vuelva a arrancar.
-
-Si Android cerró Termux y el bot sigue respondiendo aunque ya no ves su
-sesión, apágalo con:
-
-```bash
-pkill -f start.sh; pkill -f "node index.js"
-```
-
-Para cerrar Termux por completo, escribe `exit` o toca "Exit" en la
-notificación de Termux.
-
-### Volver a iniciar el bot
+### Volver a iniciar
 
 ```bash
 cd ~/botstickers && bash start.sh
 ```
 
-No hace falta vincularlo de nuevo: la sesión queda guardada en la carpeta
-`baileys_auth_info`.
+---
 
-Si el bot seguía abierto en segundo plano, `start.sh` cierra esa copia
-antes de iniciar. Así nunca quedan dos copias a la vez.
+## 🔄 Actualización
 
-### Actualizar el bot
-
-Cada vez que inicias el bot con `bash start.sh`, revisa si hay una
-versión nueva y te pregunta si quieres actualizar. Escribe `si` y Enter.
-
-Para actualizar a mano, detén el bot y escribe:
+Para actualizar manualmente desde Termux:
 
 ```bash
-cd ~/botstickers && git pull && bash start.sh
+cd ~/botstickers
+git pull
+npm install
+bash start.sh
 ```
 
-Si dice que no se pudo actualizar porque cambiaste archivos del bot,
-descarta esos cambios y actualiza:
+En Windows, descarga la nueva versión del repositorio y conserva por separado tus archivos de sesión y configuración.
 
-```bash
-cd ~/botstickers && git checkout . && git pull && bash start.sh
+No reemplaces ni publiques tus credenciales.
+
+---
+
+## 🛑 Detener el bot
+
+### Windows
+
+Presiona:
+
+```text
+CTRL + C
 ```
 
-No pierdes la sesión ni tus ajustes: la carpeta `baileys_auth_info`,
-`config/owners.json` y `config/settings.json` no se tocan al actualizar.
+### Termux
 
-### Si el bot deja de responder cuando sales de Termux
+Presiona:
 
-Android cierra las apps que están en segundo plano para ahorrar batería. Si
-cierra Termux, el bot deja de responder, y cuando lo vuelves a abrir ya no
-contesta los comandos de hace más de 2 minutos. Para evitarlo:
-
-- Cuando Termux pregunte "¿Dejar de optimizar el uso de la batería?", toca
-  "Aceptar". Si ya lo cancelaste, ve a Ajustes → Aplicaciones → Termux →
-  Batería y elige "Sin restricciones".
-- Deja la pestaña de Termux abierta. No la cierres desde las apps recientes.
-- En las notificaciones debe aparecer Termux con "wake lock held". Si no
-  aparece, toca "Acquire wakelock" en esa notificación.
-
-### Problemas de conexión o volver a vincular
-
-Si el bot no conecta, se desconecta todo el tiempo o cerraste la sesión
-en WhatsApp, borra la sesión y vuelve a vincularlo:
-
-```bash
-rm -rf ~/botstickers/baileys_auth_info && cd ~/botstickers && bash start.sh
+```text
+CTRL + C
 ```
 
-### Si el bot ya no responde tus comandos
+---
 
-Si el bot dice "Bot Conectado" pero no contesta los comandos, y nada de lo
-anterior funcionó, reinstala Termux desde cero:
+## 🧹 Eliminar el bot
 
-1. Ve a Ajustes → Aplicaciones → Termux y toca "Forzar cierre" (en algunos
-   teléfonos dice "Forzar detención").
-2. Entra en "Almacenamiento" y toca "Borrar datos" y "Borrar caché".
-3. Abre Termux y vuelve a instalar el bot con el comando de
-   [Instalar](#instalar).
-
-Esto borra todo lo que había en Termux, también el bot y su sesión, así que
-tendrás que vincularlo otra vez. Antes de vincularlo, cierra en WhatsApp la
-sesión vieja del bot (los pasos están más abajo, en "Cerrar la sesión del
-dispositivo vinculado").
-
-### Eliminar el bot por completo
+### Windows
 
 1. Detén el bot.
-2. Cierra la sesión en WhatsApp (los pasos están más abajo, en
-   "Cerrar la sesión del dispositivo vinculado").
-3. Borra la carpeta del bot:
+2. Cierra la sesión desde Dispositivos vinculados en WhatsApp.
+3. Elimina la carpeta del proyecto.
 
-   ```bash
-   rm -rf ~/botstickers
-   ```
+### Termux
 
-4. Opcional: si no usas Node.js ni ffmpeg para otra cosa, también puedes
-   quitarlos:
+Detén el bot y ejecuta:
 
-   ```bash
-   pkg uninstall -y nodejs-lts ffmpeg
-   ```
+```bash
+rm -rf ~/botstickers
+```
 
+También puedes cerrar la sesión desde WhatsApp, en Dispositivos vinculados.
 
-## Windows
+---
 
-### Instalar
+## 🏢 Créditos
 
-1. Instala [Node.js](https://nodejs.org) (versión 20 o más nueva).
-2. Instala ffmpeg. En PowerShell o CMD:
+**Broken Reality Studio**
 
-   ```
-   winget install Gyan.FFmpeg
-   ```
+Proyecto personalizado y optimizado a partir del trabajo original de [OPglobalBOT](https://github.com/opgbl/BotStickers).
 
-3. Descarga el bot en Code > Download ZIP y descomprímelo.
-4. Abre `iniciar.bat`. La primera vez instala las dependencias y te
-   pregunta cómo vincular el bot, igual que en Termux.
+Gracias a los desarrolladores y colaboradores que hicieron posible el proyecto original.
 
-### Detener el bot
+---
 
-Cierra la ventana de `iniciar.bat`. También puedes presionar `Ctrl` + `C`
-y, cuando pregunte "¿Desea terminar el trabajo por lotes?", escribir `S`
-y Enter.
-
-### Volver a iniciar el bot
-
-Abre `iniciar.bat` otra vez. No hace falta vincularlo de nuevo.
-
-### Actualizar el bot
-
-Cada vez que abres `iniciar.bat` revisa si hay una versión nueva y te
-pregunta si quieres actualizar. Escribe `si` y Enter. No pierdes la sesión
-ni tus ajustes.
-
-Si `iniciar.bat` nunca dice "Buscando actualizaciones...", tienes una
-versión vieja y hay que actualizar a mano una vez: detén el bot, descarga
-otra vez el ZIP y descomprímelo. Copia a la carpeta nueva la carpeta
-`baileys_auth_info` y los archivos
-`config/owners.json` y `config/settings.json` de la vieja, y abre
-`iniciar.bat`. Si `config/settings.json` no existe, es porque nunca usaste
-los comandos del dueño.
-
-### Problemas de conexión o volver a vincular
-
-Si el bot no conecta, se desconecta todo el tiempo o cerraste la sesión
-en WhatsApp, detén el bot, borra la carpeta `baileys_auth_info` y abre
-`iniciar.bat` otra vez.
-
-### Eliminar el bot por completo
-
-1. Detén el bot.
-2. Cierra la sesión en WhatsApp (los pasos están abajo).
-3. Borra la carpeta donde descomprimiste el bot.
-4. Opcional: si no usas Node.js ni ffmpeg para otra cosa, desinstala
-   Node.js desde Configuración > Aplicaciones, y ffmpeg con:
-
-   ```
-   winget uninstall Gyan.FFmpeg
-   ```
-
-## Cerrar la sesión del dispositivo vinculado
-
-Esto desconecta el bot de tu WhatsApp. Sirve si ya no lo vas a usar, si
-crees que alguien más tiene tu sesión o si quieres vincular otro número.
-
-1. Abre WhatsApp en tu teléfono.
-2. En Android toca los tres puntos (⋮) arriba a la derecha. En iPhone
-   ve a Configuración.
-3. Entra en Dispositivos vinculados.
-4. Toca el dispositivo del bot y luego Cerrar sesión.
-
-Después de esto el bot ya no puede entrar. Si lo inicias, mostrará
+<sub>Broken Reality Studio · BotStickers · Proyecto independiente</sub>
 "Sesión cerrada por WhatsApp". Para volver a usarlo, sigue los pasos de
 "Problemas de conexión o volver a vincular" de Termux o de Windows.
 
-Si cambias de teléfono o vuelves a vincular el bot, quita también el
+Si cambias de teléfono o vuelves a vincular el bot, quita también el 
 dispositivo viejo desde Dispositivos vinculados.
-"# stikerconaudio" 
+"# stikerconaudio"
