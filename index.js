@@ -467,7 +467,7 @@ console.log('║          BROKEN REALITY STUDIO           ║');
 console.log('║             BOTSTICKERS                  ║');
 console.log('║       Sistema iniciado correctamente     ║');
 console.log('║      Si encontraron un error reportelon  ║')
-console.log('║    al                                       ║');
+console.log('║    al 593997011847                       ║');
 console.log('║       Desarrollado por Broken Reality    ║');
 console.log('╚══════════════════════════════════════════╝');
 console.log('');
